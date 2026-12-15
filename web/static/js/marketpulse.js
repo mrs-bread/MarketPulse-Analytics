@@ -41,8 +41,207 @@ function pearson(rows,x,y){const a=rows.filter(r=>usable(r[x])&&usable(r[y]));if
 async function allReports(){const first=await api('api/report',params({page:1,page_size:100}));let rows=first.data;for(let start=2;start<=first.pages;start+=5){const batch=await Promise.all(Array.from({length:Math.min(5,first.pages-start+1)},(_,i)=>api('api/report',params({page:start+i,page_size:100}))));rows=rows.concat(batch.flatMap(r=>r.data));}return rows;}
 let analyticsCache={key:null,rows:null};
 async function analytics(t){const cacheKey=JSON.stringify(applied);let rows=analyticsCache.key===cacheKey?analyticsCache.rows:null;if(!rows){const raw=await allReports();const group=new Map();for(const r of raw){const key=r.date+'|'+r.city;let a=group.get(key);if(!a){a={...r,revenue:0,profit:0,quantity:0};group.set(key,a);}a.revenue+=r.revenue;a.profit+=r.profit;a.quantity+=r.quantity;}rows=[...group.values()];analyticsCache={key:cacheKey,rows};}if(!valid(t))return;const x=settings.x,result=pearson(rows,x,'revenue');const candidates=['revenue','profit','quantity',...Object.keys(features)];const labels={revenue:'Выручка',profit:'Прибыль',quantity:'Продажи',...features};const cells=[];candidates.forEach((a,i)=>candidates.forEach((b,j)=>{const r=pearson(rows,a,b);cells.push([j,i,r.r==null?'-':+r.r.toFixed(3),r.n]);}));const vals=Object.keys(features).map(key=>({label:features[key],...pearson(rows,key,'revenue')}));view.innerHTML=kpis([['Наблюдения',num(rows.length),'Одна строка на город и день','▤'],['Парных значений',num(result.n),'Без пропусков','≋'],['Корреляция r',num(result.r,3),features[x]+' / выручка','r'],['Метод','Pearson','Линейная связь','ƒ']])+`<div class="toolbar"><label for="feature">Фактор</label><select class="control" id="feature">${options(features,x)}</select></div><div class="layout">${panel('scatter','Фактор и выручка','Каждая точка — город и календарный день','wide','tall')}${block('Связь с выручкой','Коэффициент Пирсона и число пар',table(vals,['label','r','n'],{label:'Фактор',r:'r',n:'n'}),'narrow')}${panel('heat','Матрица корреляций','Пропуски исключаются отдельно для каждой пары','full','tall')}</div><div class="note warn">Продажи синтетические. Корреляция не доказывает причинность. При выборе всех городов различия их масштаба могут влиять на оценку; валютные и новостные показатели повторяются между городами. Постоянные признаки исключаются из расчёта r.</div>`;chart('scatter',{tooltip:{trigger:'item',confine:true,formatter:p=>`${esc(p.data[2])}<br>${esc(features[x])}: ${num(p.value[0],3)}<br>Выручка: ${cash(p.value[1])}`},grid:{left:15,right:22,top:15,bottom:40,containLabel:true},xAxis:{type:'value',name:features[x],nameLocation:'middle',nameGap:28,...axis,scale:true,splitLine:{lineStyle:{color:'#edf2ef'}}},yAxis:{type:'value',...axis,axisLabel:{formatter:v=>compact(v)},splitLine:{lineStyle:{color:'#edf2ef'}}},series:[{type:'scatter',symbolSize:8,itemStyle:{color:'#148b80',opacity:.65},data:rows.filter(r=>usable(r[x])).map(r=>[r[x],r.revenue,r.date+' · '+r.city_name])}]});chart('heat',{tooltip:{confine:true,formatter:p=>`${esc(labels[candidates[p.value[0]]])} / ${esc(labels[candidates[p.value[1]]])}<br>r = ${esc(p.value[2])} · n = ${p.value[3]}`},grid:{left:150,right:15,top:10,bottom:95},xAxis:{type:'category',data:candidates.map(k=>labels[k]),axisLabel:{rotate:35,fontSize:10,interval:0},splitArea:{show:true}},yAxis:{type:'category',data:candidates.map(k=>labels[k]),axisLabel:{fontSize:10},splitArea:{show:true}},visualMap:{dimension:2,min:-1,max:1,calculable:false,orient:'horizontal',left:'center',bottom:0,inRange:{color:['#bb6677','#faf9f4','#148b80']}},series:[{type:'heatmap',data:cells,label:{show:true,fontSize:9,formatter:p=>p.value[2]},itemStyle:{borderColor:'#fff',borderWidth:1},emphasis:{itemStyle:{shadowBlur:6}}}]});$('feature').onchange=e=>{settings.x=e.target.value;render();};}
-async function monitor(t){const [h,d]=await Promise.all([api('health'),api('api/overview',params())]);if(!valid(t))return;const stamp=h.updated_at?new Date(h.updated_at).toLocaleString('ru-RU'):'—';const status=h.status==='ok';view.innerHTML=kpis([['Приложение',status?'Работает':'Кэш','Состояние /health','✓'],['Наборы в кэше',num(h.datasets),'Включая дневные представления','▤'],['Строк продаж',num(h.sales_records),'Полная витрина','≋'],['Обновление','120 сек','TTL кэша при запросах','↻']])+`<div class="layout">${block('Состояние компонентов','Проверка по действующему REST API',`<div class="status-list"><div class="status-row"><div><b>FastAPI</b><small>HTTP endpoint /health</small></div><span class="pill">Ответ получен</span></div><div class="status-row"><div><b>Object Storage</b><small>Последнее обновление: ${esc(stamp)}</small></div><span class="pill ${status?'':'warn'}">${status?'Доступен по данным кэша':'Резервный снимок'}</span></div><div class="status-row"><div><b>Аналитическая витрина</b><small>Parquet · предварительный SQL JOIN</small></div><span class="pill">${num(h.sales_records)} строк</span></div></div>`)}${block('Полнота источников','Для выбранного диапазона',qualityHTML(d.quality))}${block('Границы мониторинга','Фактические данные, без имитации метрик',`<div class="note">Этот экран показывает состояние Backend, последнее успешное чтение Object Storage и полноту витрины. Журналы сборщика, автоматическое расписание и Cloud.ru Monitoring ещё не подключены.</div>`,'full')}</div>`;}
-const renderers={overview,weather:t=>environment(t,'weather'),air_quality:t=>environment(t,'air_quality'),finance,news,analytics,report:reports,monitor};
+async function monitor(t){const [h,d]=await Promise.all([api('health'),api('api/overview',params())]);if(!valid(t))return;const stamp=h.updated_at?new Date(h.updated_at).toLocaleString('ru-RU'):'—';const status=h.status==='ok';view.innerHTML=kpis([['Приложение',status?'Работает':'Кэш','Состояние /health','✓'],['Наборы в кэше',num(h.datasets),'Включая дневные представления','▤'],['Строк продаж',num(h.sales_records),'Полная витрина','≋'],['Обновление','120 сек','TTL кэша при запросах','↻']])+`<div class="layout">${block('Состояние компонентов','Проверка по действующему REST API',`<div class="status-list"><div class="status-row"><div><b>FastAPI</b><small>HTTP endpoint /health</small></div><span class="pill">Ответ получен</span></div><div class="status-row"><div><b>Object Storage</b><small>Последнее обновление: ${esc(stamp)}</small></div><span class="pill ${status?'':'warn'}">${status?'Доступен по данным кэша':'Резервный снимок'}</span></div><div class="status-row"><div><b>Аналитическая витрина</b><small>Parquet · предварительный SQL JOIN</small></div><span class="pill">${num(h.sales_records)} строк</span></div></div>`)}${block('Полнота источников','Для выбранного диапазона',qualityHTML(d.quality))}${block('Границы мониторинга','Фактические данные, без имитации метрик',`<div class="note">Этот экран показывает состояние Backend, последнее успешное чтение Object Storage и полноту витрины. Журналы ETL представлены ниже. Автоматическое расписание и Cloud.ru Monitoring ещё не подключены.</div>`,'full')}</div>`;}
+
+const etlNames = {
+    weather: 'Метеорология',
+    air_quality: 'Экология',
+    finance: 'Финансовые данные',
+    news: 'Информационный фон',
+    internal: 'Внутренние данные',
+    enrichment: 'Аналитическое обогащение'
+};
+
+const etlStatuses = {
+    success: 'Успешно',
+    failed: 'Ошибка',
+    running: 'Выполняется',
+    interrupted: 'Прервано',
+    skipped: 'Пропущено'
+};
+
+function etlTime(value) {
+    if (!value) return '—';
+
+    return new Date(value).toLocaleString('ru-RU', {
+        timeZone: 'Europe/Moscow'
+    });
+}
+
+async function monitorWithETL(t) {
+
+    const [, data] = await Promise.all([
+        monitor(t),
+        api('api/etl/status').catch(() => null)
+    ]);
+
+    if (!valid(t)) return;
+
+    const section = document.createElement('div');
+    section.className = 'layout';
+
+    if (!data || !data.available) {
+        section.innerHTML = block(
+            'ETL-конвейер',
+            'Журнал выполнения',
+            '<div class="note warn">Журнал ETL пока недоступен.</div>',
+            'full'
+        );
+
+        view.append(section);
+        return;
+    }
+
+    const latest = data.latest;
+
+    const maxDuration = Math.max(
+        1,
+        ...latest.stages.map(
+            s => s.duration_seconds || 0
+        )
+    );
+
+    const stageHTML = latest.stages.map(s => {
+        const duration = s.duration_seconds;
+        const percent = (duration || 0) / maxDuration * 100;
+        const ok = s.status === 'success';
+
+        return `
+            <div class="etl-stage">
+                <div class="etl-stage-info">
+                    <div>
+                        <b>${esc(etlNames[s.code] || s.name)}</b>
+                        <small>
+                            ${esc(etlStatuses[s.status] || s.status)}
+                        </small>
+                    </div>
+                    <strong>
+                        ${num(duration, 3)} с
+                    </strong>
+                </div>
+                <div class="etl-track">
+                    <div class="etl-fill ${ok ? '' : 'failed'}"
+                         style="width:${percent}%">
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const history = data.history.map(r => ({
+        started: etlTime(r.started_at),
+        period: r.start_date + ' — ' + r.end_date,
+        status: etlStatuses[r.status] || r.status,
+        stages: r.successful_stages + ' / ' + r.total_stages,
+        duration: r.duration_seconds
+    }));
+
+    section.innerHTML = block(
+        'ETL-конвейер',
+        'Фактические журналы из Cloud.ru Object Storage',
+        kpis([
+            [
+                'Последний запуск',
+                etlStatuses[latest.status] || latest.status,
+                etlTime(latest.started_at) + ' МСК',
+                '↻'
+            ],
+            [
+                'Этапы',
+                latest.successful_stages + ' / ' + latest.total_stages,
+                'Успешно завершено',
+                '✓'
+            ],
+            [
+                'Продолжительность',
+                num(latest.duration_seconds, 2) + ' с',
+                'Полный цикл обработки',
+                '◷'
+            ],
+            [
+                'Запусков',
+                num(data.total_runs),
+                'Журналы в Object Storage',
+                '▤'
+            ]
+        ]),
+        'full'
+    ) + block(
+        'Этапы последнего запуска',
+        latest.start_date + ' — ' + latest.end_date,
+        stageHTML
+    ) + panel(
+        'etlDuration',
+        'Производительность ETL',
+        'Время выполнения каждого этапа, сек.'
+    ) + block(
+        'История запусков',
+        'Последние 10 журналов · московское время',
+        table(
+            history,
+            ['started', 'period', 'status', 'stages', 'duration'],
+            {
+                started: 'Дата запуска',
+                period: 'Период данных',
+                status: 'Статус',
+                stages: 'Этапы',
+                duration: 'Время, с'
+            }
+        ),
+        'full'
+    );
+
+    view.append(section);
+
+    chart('etlDuration', {
+        tooltip: {
+            trigger: 'axis',
+            axisPointer: {type: 'shadow'}
+        },
+        grid: {
+            left: 15,
+            right: 35,
+            top: 20,
+            bottom: 20,
+            containLabel: true
+        },
+        xAxis: {
+            type: 'value',
+            splitLine: {
+                lineStyle: {color: '#edf2ef'}
+            }
+        },
+        yAxis: {
+            type: 'category',
+            inverse: true,
+            data: latest.stages.map(
+                s => etlNames[s.code] || s.name
+            ),
+            axisLabel: {
+                fontSize: 10
+            }
+        },
+        series: [{
+            type: 'bar',
+            barMaxWidth: 24,
+            data: latest.stages.map(s => ({
+                value: s.duration_seconds,
+                itemStyle: {
+                    color: s.status === 'success'
+                        ? '#148b80' : '#bb6677',
+                    borderRadius: [0, 5, 5, 0]
+                }
+            })),
+            label: {
+                show: true,
+                position: 'right'
+            }
+        }]
+    });
+}
+
+
+const renderers={overview,weather:t=>environment(t,'weather'),air_quality:t=>environment(t,'air_quality'),finance,news,analytics,report:reports,monitor:monitorWithETL};
 async function render(){if(!meta)return;
         $('period').textContent =
             (applied.start || meta.start_date)

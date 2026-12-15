@@ -17,3 +17,6 @@ data/internal/
 *.zip
 .DS_Store
 .vscode/
+
+# ETL runtime journals
+data/logs/

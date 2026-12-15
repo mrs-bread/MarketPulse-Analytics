@@ -380,3 +380,8 @@ def export_report(
                 f'attachment; filename="marketpulse_report.{format}"'
         }
     )
+
+
+from web.etl_monitor import router as etl_router
+
+app.include_router(etl_router)

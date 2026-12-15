@@ -1,5 +1,6 @@
+import os
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -14,7 +15,9 @@ TIMEZONE = "Europe/Moscow"
 HISTORY_DAYS = 90
 
 END_DATE = (
-    datetime.now(ZoneInfo(TIMEZONE)).date()
+    date.fromisoformat(os.environ["MARKETPULSE_END_DATE"])
+    if os.environ.get("MARKETPULSE_END_DATE")
+    else datetime.now(ZoneInfo(TIMEZONE)).date()
     - timedelta(days=1)
 )
 

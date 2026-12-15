@@ -1,0 +1,19 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.pytest_cache/
+*.duckdb
+*.duckdb.wal
+data/raw/
+data/normalized/
+data/reports/
+
+# Generated datasets and local files
+data/internal/
+*.log
+*.zip
+.DS_Store
+.vscode/
